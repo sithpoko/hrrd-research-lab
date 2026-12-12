@@ -1,0 +1,1014 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HRRD 競馬研究ラボ</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f4;color:#20352e;font:16px system-ui,sans-serif}header{background:#173f35;color:white;padding:22px}main{max-width:960px;margin:auto;padding:16px}section{background:white;border:1px solid #dce4df;border-radius:14px;padding:16px;margin:12px 0}button,select,input,textarea{font:inherit;max-width:100%;padding:11px;border:1px solid #aabbb2;border-radius:8px}button{background:#205b48;color:white;cursor:pointer;margin:4px 4px 4px 0;min-height:44px}button.secondary{background:white;color:#205b48}textarea{width:100%;min-height:100px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#f4f6f4;padding:10px}details{padding:10px 0;border-bottom:1px solid #e1e7e3}summary{cursor:pointer;padding:8px 0;overflow-wrap:anywhere}small{color:#56665e}#status{white-space:pre-wrap;overflow-wrap:anywhere}h2{font-size:19px}a{color:#205b48;overflow-wrap:anywhere}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}.tile{background:#edf4ef;padding:12px;border-radius:8px}.tile b{display:block;font-size:24px}label{display:block;margin:8px 0}select,input[type=search]{width:100%} [hidden]{display:none!important}</style><header><small style="color:#c9e1d4">HRRD / RESEARCH ARCHIVE</small><h1 style="margin:6px 0">競馬研究ラボ</h1>Ver.1.0 初期版 · 端末内保存</header><main><section><h2>研究データ概要</h2><div id="stats" class="grid"></div><p id="status" role="status">保存領域を確認中…</p></section><section><h2>1. 研究データ取り込み</h2><input id="file" type="file" accept=".json,application/json"><label>または JSON を貼り付け</label><textarea id="paste" placeholder="HRRD JSON v1.0"></textarea><label><input id="normalize" type="checkbox"> 既知の型不一致のみ変換を許可（conditions / scope の文字列を description で包む）</label><button id="import">検証して保存</button><small>原本は保持します。異なるパッケージ間の同一候補は自動統合しません。</small></section><section><h2>2. 閲覧・検索</h2><label>研究パッケージ<select id="pkg"></select></label><label>表示対象<select id="kind"></select></label><label>馬・レースの絞り込み<select id="entity"></select></label><input id="search" type="search" placeholder="キーワード検索"><div id="results"></div></section><section><h2>3. ChatGPTへの再入力</h2><p>選択中のパッケージ全体、または選択した馬・レースと参照先を出力します。検索語は出力条件に含めません。</p><button id="export">JSON出力</button><button id="copy" class="secondary">JSONコピー</button><button id="original" class="secondary">原本出力</button><textarea id="output" readonly placeholder="出力内容"></textarea></section><section><h2>4. バックアップ・復元</h2><p>ブラウザのデータ消去やURL変更で保存データにアクセスできなくなる場合があります。定期的にバックアップしてください。</p><button id="backup">全件バックアップ</button><label>バックアップから復元（既存データに追加）<input id="restoreFile" type="file" accept=".json,application/json"></label><button id="restore">検証して復元</button><p><small>公開リポジトリにはHTMLのみ。研究JSON・バックアップは公開しないでください。</small></p></section></main><script>
+const SCHEMA={
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HRRD JSON v1.0 draft",
+  "description": "Initial validation profile; cross-record checks are application responsibilities.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "package_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "package_type": {
+          "enum": [
+            "research_import",
+            "research_export",
+            "backup"
+          ]
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "research_title": {
+          "type": "string"
+        },
+        "research_scope": {
+          "type": "string"
+        },
+        "producer": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "package_id",
+        "package_type",
+        "created_at",
+        "research_title",
+        "research_scope",
+        "producer",
+        "language"
+      ],
+      "additionalProperties": false
+    },
+    "horses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/horses"
+      }
+    },
+    "races": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/races"
+      }
+    },
+    "performances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/performances"
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sources"
+      }
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/facts"
+      }
+    },
+    "calculations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/calculations"
+      }
+    },
+    "hypotheses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hypotheses"
+      }
+    },
+    "research_notes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/research_notes"
+      }
+    },
+    "validations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/validations"
+      }
+    },
+    "revisions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/revisions"
+      }
+    },
+    "extensions": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "metadata",
+    "horses",
+    "races",
+    "performances",
+    "sources",
+    "facts",
+    "calculations",
+    "hypotheses",
+    "research_notes",
+    "validations",
+    "revisions",
+    "extensions"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "horses": {
+      "type": "object",
+      "properties": {
+        "horse_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "name_en": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "birth_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "sex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sire": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dam": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dam_sire": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_ids": {
+          "type": "object"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "horse_id",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "races": {
+      "type": "object",
+      "properties": {
+        "race_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "race_name": {
+          "type": "string"
+        },
+        "race_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "racecourse": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "race_number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "grade": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surface": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "distance_m": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "direction": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track_condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weather": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_ids": {
+          "type": "object"
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "race_id",
+        "race_name"
+      ],
+      "additionalProperties": false
+    },
+    "performances": {
+      "type": "object",
+      "properties": {
+        "performance_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "horse_id": {
+          "type": "string"
+        },
+        "race_id": {
+          "type": "string"
+        },
+        "finish_position": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "finish_status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "field_size": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bracket_number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "horse_number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "jockey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "carried_weight_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "body_weight_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "body_weight_change_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "finish_time_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "margin_seconds": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "margin_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "corner_positions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "last_3f_seconds": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "popularity": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "final_win_odds": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "performance_id",
+        "horse_id",
+        "race_id"
+      ],
+      "additionalProperties": false
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "publisher": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "published_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retrieved_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "locator": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence_summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "access_method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage_rights": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commercial_use": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "redistribution": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "terms_url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "checked_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "additionalProperties": false
+    },
+    "facts": {
+      "type": "object",
+      "properties": {
+        "fact_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "horse_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "race_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statement": {
+          "type": "string"
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verification_status": {
+          "enum": [
+            "unverified",
+            "verified",
+            "disputed",
+            "refuted"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fact_id",
+        "statement",
+        "verification_status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "verification_status": {
+                "const": "verified"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "source_ids"
+            ],
+            "properties": {
+              "source_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "calculations": {
+      "type": "object",
+      "properties": {
+        "calculation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "horse_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "metric": {
+          "type": "string"
+        },
+        "value": {},
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "formula": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sample_size": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "input_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conditions": {
+          "type": "object"
+        },
+        "method_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "calculated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "calculation_id",
+        "metric"
+      ],
+      "additionalProperties": false
+    },
+    "hypotheses": {
+      "type": "object",
+      "properties": {
+        "hypothesis_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "horse_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "race_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scope": {
+          "type": "object"
+        },
+        "supporting_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "counter_evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "alternative_explanations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "falsification_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "confidence": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "untested",
+            "testing",
+            "supported",
+            "partially_supported",
+            "inconclusive",
+            "contradicted",
+            "withdrawn"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "hypothesis_id",
+        "title",
+        "statement",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "research_notes": {
+      "type": "object",
+      "properties": {
+        "note_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "research_question": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content": {
+          "type": "string"
+        },
+        "horse_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "race_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "related_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "open_questions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "note_id",
+        "title",
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "validations": {
+      "type": "object",
+      "properties": {
+        "validation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hypothesis_id": {
+          "type": "string"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dataset_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conditions": {
+          "type": "object"
+        },
+        "sample_size": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "result": {},
+        "limitations": {},
+        "conclusion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "validation_id",
+        "hypothesis_id"
+      ],
+      "additionalProperties": false
+    },
+    "revisions": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entity_type": {
+          "type": "string"
+        },
+        "entity_id": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "previous_value": {},
+        "new_value": {},
+        "reason": {
+          "type": "string"
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changed_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "revision_id",
+        "entity_type",
+        "entity_id",
+        "field",
+        "reason",
+        "previous_value",
+        "new_value"
+      ],
+      "additionalProperties": false
+    }
+  }
+};
+const KEYS={horses:'horse_id',races:'race_id',performances:'performance_id',sources:'source_id',facts:'fact_id',calculations:'calculation_id',hypotheses:'hypothesis_id',research_notes:'note_id',validations:'validation_id',revisions:'revision_id'};
+const LABELS={horses:'競走馬',races:'レース',performances:'戦績',sources:'情報源',facts:'事実',calculations:'計算結果',hypotheses:'仮説',research_notes:'研究ノート',validations:'検証結果',revisions:'更新履歴'};
+const TYPES={horse_id:'horses',horse_ids:'horses',race_id:'races',race_ids:'races',source_ids:'sources',hypothesis_id:'hypotheses'};const GENERIC=['evidence_refs','input_refs','supporting_refs','counter_evidence_refs','related_refs','dataset_refs','entity_id'];
+const canon=x=>Array.isArray(x)?'['+x.map(canon).join(',')+']':x&&typeof x==='object'?'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canon(x[k])).join(',')+'}':JSON.stringify(x);
+const clone=x=>JSON.parse(JSON.stringify(x));
+function validDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;let d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s}
+function validate(x,s=SCHEMA,p='$',e=[]){if(s.$ref)return validate(x,SCHEMA.$defs[s.$ref.split('/').pop()],p,e);let t=x===null?'null':Array.isArray(x)?'array':typeof x; if(s.type&&![s.type].flat().some(a=>a===t||a==='integer'&&Number.isInteger(x))){e.push(p+' 型不一致');return e}if('const'in s&&canon(x)!==canon(s.const))e.push(p+' 固定値不一致');if(s.enum&&!s.enum.some(a=>canon(a)===canon(x)))e.push(p+' 選択値不一致');if(t==='string'){if(s.minLength&&x.length<s.minLength)e.push(p+' 空文字');if(s.format==='date'&&!validDate(x))e.push(p+' 日付不正');if(s.format==='date-time'&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.test(x)||!validDate(x.slice(0,10))||isNaN(Date.parse(x))))e.push(p+' 日時不正');if(s.format==='uri'){try{new URL(x)}catch{e.push(p+' URI不正')}}}if(t==='number'&&s.minimum!==undefined&&x<s.minimum)e.push(p+' 最小値未満');if(t==='array'){if(s.minItems&&x.length<s.minItems)e.push(p+' 要素不足');if(s.items)x.forEach((v,i)=>validate(v,s.items,p+'['+i+']',e))}if(t==='object'){for(let k of s.required||[])if(!Object.hasOwn(x,k))e.push(p+'.'+k+' 必須');for(let k of Object.keys(x)){if(s.properties&&Object.hasOwn(s.properties,k))validate(x[k],s.properties[k],p+'.'+k,e);else if(s.additionalProperties===false)e.push(p+'.'+k+' 未定義')}}for(let a of s.allOf||[]){if(!a.if||validate(x,a.if,p,[]).length===0)validate(x,a.then||a,p,e)}return e}
+function refs(k,r){return Object.entries(r).filter(([f])=>f!==KEYS[k]&&(Object.hasOwn(TYPES,f)||GENERIC.includes(f))).flatMap(([f,v])=>[v].flat().filter(x=>x!==null).map(id=>[f,id]))}
+function integrity(d){let m=new Map(),n=new Set(),e=[];for(let k of Object.keys(KEYS))for(let r of d[k]){let id=r[KEYS[k]];if(m.has(id))e.push('重複ID '+id);m.set(id,k);let key=k==='performances'?[k,r.horse_id,r.race_id]:k==='races'&&[r.race_date,r.racecourse,r.race_number].every(x=>x!=null)?[k,r.race_date,r.racecourse,r.race_number]:k==='sources'&&r.url?[k,r.url]:null;if(key){let v=canon(key);if(n.has(v))e.push('重複候補 '+v);n.add(v)}}for(let k of Object.keys(KEYS))for(let r of d[k])for(let [f,id] of refs(k,r))if(!m.has(id)||(TYPES[f]&&m.get(id)!==TYPES[f]))e.push(r[KEYS[k]]+'.'+f+' 参照不正 '+id);return e}
+function prepare(raw,allow=false){let d=clone(raw),changes=[];if(allow)for(let [k,f] of [['calculations','conditions'],['hypotheses','scope']])for(let r of Array.isArray(d[k])?d[k]:[])if(r&&typeof r[f]==='string'){changes.push(r[KEYS[k]]+'.'+f);r[f]={description:r[f]}}let e=validate(d);if(!e.length)e=integrity(d);if(e.length)throw Error(e.join('\n'));return {raw:clone(raw),data:d,changes}}
+function addTo(list,p){let same=list.find(q=>canon(q.data)===canon(p.data)||canon(q.raw)===canon(p.raw));if(same)return false;let id=p.data.metadata.package_id;if(id&&list.some(q=>q.data.metadata.package_id===id))throw Error('同一パッケージIDの内容が異なります。上書きしません。');list.push(p);return true}
+function extract(d,kind,id){if(!id)return clone(d);let keep=new Set([id]);for(let k of Object.keys(KEYS))for(let r of d[k])if(refs(k,r).some(([f,v])=>v===id))keep.add(r[KEYS[k]]);let changed=true;while(changed){changed=false;for(let k of Object.keys(KEYS))for(let r of d[k])if(keep.has(r[KEYS[k]]))for(let [,v] of refs(k,r))if(!keep.has(v)){keep.add(v);changed=true}}let out=clone(d);for(let k of Object.keys(KEYS))out[k]=out[k].filter(r=>keep.has(r[KEYS[k]]));out.metadata={...out.metadata,package_id:'export-'+Date.now(),package_type:'research_export',created_at:new Date().toISOString(),research_scope:d.metadata.research_scope+' / 選択抽出 '+id};return out}
+if(typeof module!=='undefined')module.exports={validate,integrity,prepare,addTo,extract,canon};
+</script><script>
+const $=id=>document.getElementById(id);let db,list=[];const status=s=>$('status').textContent=s;const option=(v,t)=>new Option(t,v);function openDB(){return new Promise((res,rej)=>{let r=indexedDB.open('hrrd-research-lab',1);r.onupgradeneeded=()=>r.result.createObjectStore('archive');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}function read(){return new Promise((res,rej)=>{let r=db.transaction('archive').objectStore('archive').get('packages');r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error)})}function save(next){return new Promise((res,rej)=>{let t=db.transaction('archive','readwrite');t.objectStore('archive').put(next,'packages');t.oncomplete=()=>res();t.onerror=t.onabort=()=>rej(t.error)})}let busy=false;async function run(fn){if(busy)return;busy=true;try{if(!db)throw Error('保存領域を利用できません');await fn()}catch(e){status('エラー：'+e.message)}finally{busy=false}}
+function current(){return list[Number($('pkg').value)]}function title(k,r){return r.name||r.race_name||r.title||r.statement||r.metric||r[KEYS[k]]}function refresh(){let prev=$('pkg').value;$('pkg').replaceChildren(...list.map((p,i)=>option(i,p.data.metadata.research_title||p.data.metadata.package_id||'研究 '+(i+1))));if(list[Number(prev)])$('pkg').value=prev;$('stats').replaceChildren();for(let k of Object.keys(KEYS)){let el=document.createElement('div');el.className='tile';let b=document.createElement('b');b.textContent=list.reduce((n,p)=>n+p.data[k].length,0);el.append(b,LABELS[k]);$('stats').append(el)}entities()}function entities(){let d=current()?.data;$('entity').replaceChildren(option('','すべて'));if(d)for(let k of ['horses','races'])for(let r of d[k])$('entity').append(option(r[KEYS[k]],LABELS[k]+'：'+title(k,r)+(r.race_date?' '+r.race_date:'')));render()}function selected(){let d=current()?.data;if(!d)throw Error('研究データがありません');return extract(d,'',$('entity').value)}function render(){let root=$('results');root.replaceChildren();if(!current()){root.textContent='データ未登録';return}let d=selected(),q=$('search').value.toLowerCase(),kind=$('kind').value;for(let k of Object.keys(KEYS)){if(kind&&kind!==k)continue;let rows=d[k].filter(r=>JSON.stringify(r).toLowerCase().includes(q));if(!rows.length)continue;let h=document.createElement('h3');h.textContent=LABELS[k]+' ('+rows.length+')';root.append(h);for(let r of rows){let el=document.createElement('details'),s=document.createElement('summary'),pre=document.createElement('pre');s.textContent=title(k,r);if(k==='performances')s.textContent=(d.horses.find(x=>x.horse_id===r.horse_id)?.name||r.horse_id)+' / '+(d.races.find(x=>x.race_id===r.race_id)?.race_date||r.race_id)+' / '+(r.finish_position??'不明')+'着';pre.textContent=JSON.stringify(r,null,2);el.append(s,pre);if(k==='sources'&&/^https?:\/\//i.test(r.url||'')){let a=document.createElement('a');a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='情報源を開く';el.append(a)}root.append(el)}}if(!root.childNodes.length)root.textContent='該当データなし'}
+function download(x,name){let url=URL.createObjectURL(new Blob([JSON.stringify(x,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}function output(){let d=selected();let e=validate(d).concat(integrity(d));if(e.length)throw Error(e.join('\n'));$('output').value=JSON.stringify(d,null,2);return d}
+$('kind').append(option('','全区分'),...Object.keys(KEYS).map(k=>option(k,LABELS[k])));$('pkg').onchange=entities;$('kind').onchange=$('entity').onchange=$('search').oninput=render;
+$('import').onclick=()=>run(async()=>{let f=$('file').files[0],raw=JSON.parse(f?await f.text():$('paste').value),p=prepare(raw,$('normalize').checked),next=await read();if(!addTo(next,p)){status('同一データ登録済み');return}await save(next);list=next;refresh();$('pkg').value=String(list.length-1);entities();status('保存完了'+(p.changes.length?' / 型変換：'+p.changes.join(', '):'')+'。別パッケージの同一候補は未統合です。');$('file').value='';$('paste').value=''});
+$('export').onclick=()=>run(async()=>download(output(),'hrrd-export.json'));$('copy').onclick=()=>run(async()=>{output();try{await navigator.clipboard.writeText($('output').value);status('コピー完了')}catch{$('output').focus();$('output').select();status('自動コピー不可。出力欄から手動コピーしてください')}});$('original').onclick=()=>run(async()=>{if(!current())throw Error('データなし');download(current().raw,'hrrd-original.json')});$('backup').onclick=()=>run(async()=>download({format:'HRRD-LAB-BACKUP-1',packages:await read()},'hrrd-backup.json'));$('restore').onclick=()=>run(async()=>{let f=$('restoreFile').files[0];if(!f)throw Error('ファイルを選択');let b=JSON.parse(await f.text());if(b.format!=='HRRD-LAB-BACKUP-1'||!Array.isArray(b.packages))throw Error('バックアップ形式不正');let next=await read(),n=0;for(let p of b.packages){let q=prepare(p.raw,true);if(canon(q.data)!==canon(p.data)||canon(q.changes)!==canon(p.changes))throw Error('バックアップ内容不一致');if(addTo(next,q))n++}await save(next);list=next;refresh();status('復元完了：'+n+'件追加')});(async()=>{try{db=await openDB();list=await read();refresh();status('保存領域準備完了')}catch(e){status('保存領域を利用できません：'+e.message)}})();
+</script></html>
